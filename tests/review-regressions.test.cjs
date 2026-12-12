@@ -87,6 +87,83 @@ test('代次变化仍显示提示，其他成员迟到错误不触发刷新', as
   await p.handleSubmitError({ code: 'DATA_EPOCH_CHANGED' }, {baseURL:'url',memberId:'m'}); assert.equal(refreshed, 1);
 });
 
+function draftFixture() {
+  const values = new Map(), messages = [], sent = [];
+  const globalData = { baseURL: 'http://home', system: { instanceId: 'i', dataEpoch: 'e', today: '2026-09-09' }, member: { id: 'm' } };
+  const env = {
+    getApp: () => ({ globalData }),
+    wx: {
+      getStorageSync: key => values.get(key),
+      setStorageSync: (key, value) => values.set(key, structuredClone(value)),
+      removeStorageSync: key => values.delete(key),
+      showModal: options => messages.push(options.title),
+      redirectTo: options => messages.push(options.url),
+    },
+  };
+  const storage = load('miniprogram/utils/storage.ts', {}, env);
+  const api = load('miniprogram/utils/api.ts', storage, env);
+  const page = load('miniprogram/pages/draft/index.ts', {
+    ...storage, ...api, ensureCurrentContext: async () => true,
+    showError: error => messages.push(error.code),
+    request: async options => { sent.push(options); throw new api.ApiError('离线', { network: true }); },
+  }, env);
+  storage.saveDraft([{ dishId: 'dish', localId: 'one', note: '少盐', sourceItemId: null }]);
+  return { page, storage, api, sent, messages, globalData, wx: env.wx };
+}
+
+test('提交凭据存储失败不发送，切换成员也不能以新成员提交旧页面', async () => {
+  const { page, wx, sent, globalData } = draftFixture();
+  await page.onShow();
+  const save = wx.setStorageSync;
+  wx.setStorageSync = () => { throw new Error('full'); };
+  await page.submit();
+  assert.equal(sent.length, 0);
+  wx.setStorageSync = save;
+  globalData.member = { id: 'another' };
+  await page.submit();
+  assert.equal(sent.length, 0);
+});
+
+test('回执查询异常和无效成功响应保留原凭据，只有查无回执才同 Key 重试', async () => {
+  const { page, storage, api, sent } = draftFixture();
+  await page.onShow();
+  await page.submit();
+  const intent = storage.getPending();
+  for (const result of [
+    new api.ApiError('失败', { status: 403, code: 'HOST_NOT_ALLOWED' }),
+    { data: null },
+    { data: { idempotencyKey: 'other', targetDate: intent.targetDate, menuItemIds: ['item'] } },
+  ]) {
+    page.receiptFor = async () => { if (result instanceof api.ApiError) throw result; return result; };
+    await page.reconcile();
+    assert.deepEqual(storage.getPending(), intent);
+    assert.equal(storage.getDraft().length, 1);
+    assert.equal(sent.length, 1);
+  }
+  page.receiptFor = async () => { throw new api.ApiError('未找到', { status: 404, code: 'RECEIPT_NOT_FOUND' }); };
+  await page.reconcile();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], sent[0]);
+  page.receiptFor = async () => ({ data: { idempotencyKey: intent.key, targetDate: intent.targetDate, menuItemIds: ['item'], submittedAt: '2026-09-09T00:00:00Z' } });
+  await page.reconcile();
+  assert.equal(storage.getPending(), null);
+  assert.equal(storage.getDraft().length, 0);
+});
+
+test('同一成员旧批次迟到的成功或拒绝都不能清理新批次', async () => {
+  const { page, storage, api } = draftFixture();
+  await page.onShow();
+  await page.submit();
+  const old = storage.getPending();
+  const newer = { ...old, key: 'new-key' };
+  storage.savePending(newer);
+  storage.saveDraft([{ localId: 'two' }]);
+  page.finishSuccess({ idempotencyKey: old.key, targetDate: old.targetDate, menuItemIds: ['item'], submittedAt: '2026-09-09T00:00:00Z' }, old);
+  await page.handleSubmitError(new api.ApiError('失效', { status: 422, code: 'DISH_UNAVAILABLE' }), old);
+  assert.equal(storage.getPending().key, newer.key);
+  assert.equal(storage.getDraft()[0].localId, 'two');
+});
+
 test('菜谱草稿按上下文和菜品隔离，存储失败明确抛出且不保存临时预览路径', () => {
   const values = new Map(); let scope = 'a', fail = false;
   const drafts = load('miniprogram/utils/recipe-draft.ts', { currentScope: () => scope }, { wx: { getStorageSync: k => values.get(k), setStorageSync: (k, v) => { if (fail) throw new Error('full'); values.set(k, v); } } });
