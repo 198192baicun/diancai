@@ -151,7 +151,7 @@ POST media 支持图片及 MP3/WAV 语音原文件；语音使用 inline 策略�
 
 ## 9. 投票收齐、历史及公示
 
-Vote 追加 `votingClosedAt:null|string,enabledMemberCount:number,myNote:{note,voiceMediaId},ballots:[{memberId,memberName,note,voiceMediaId,updatedAt,dishIds:string[]}]`。进行中且未停收的 ballots 为空；停止收票、结束或取消后返回保存的成员姓名、选中候选、备注和语音。旧票在迁移时以现存成员名称补齐展示记录，不伪造旧名称。
+Vote 追加 `votingClosedAt:null|string,enabledMemberCount:number,myNote:{note,voiceMediaId},ballots:[{memberId,memberName,note,voiceMediaId,updatedAt,dishIds:string[]}]`。进行中且未停收的 ballots 为空；停止收票、结束或取消后仅对仍有选择的参与成员返回保存的姓名、选中候选、备注和语音。旧票在迁移时以现存成员名称补齐展示记录，不伪造旧名称。
 
 每次保存选择和成员启停事务检查当前启用成员是否全部至少投一道；若是，写 votingClosedAt。唯一最高同事务写 finished/winner/closedAt；并列保留 active，不能改票和开第二轮，由发起人调用 finish 从并列最高中选定。停收后成员变化不重新开放；所有已保存票包含停用成员票继续计数。提前结束或取消仍限发起人，提前并列的选择请求仍以事务实际票数为准。客户端票数、完成判断均不作为权限依据。
 

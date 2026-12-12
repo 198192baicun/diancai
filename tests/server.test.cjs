@@ -480,6 +480,34 @@ test('家庭点菜 HTTP 服务覆盖核心事务、幂等、状态、投票、�
 });
 
 
+test('撤销全部选择后不公示备注，历次投票游标绑定成员', async t => {
+  const { base } = await startFixture(t);
+  const { system, members, categories } = await setupFamily(base);
+  const [a, b] = members;
+  const headers = writeHeaders(system, a.id);
+  const other = writeHeaders(system, b.id);
+  const dishes = await Promise.all(['菜甲', '菜乙'].map(name => createDish(base, system, a, categories[0].id, name)));
+  const dishIds = dishes.map(d => d.id);
+  const start = async () => (await jsonRequest(base, '/api/votes', {
+    method: 'POST', headers, body: { title: '今晚吃什么', dishIds },
+  })).payload.data;
+  const vote = await start();
+  const cast = (memberHeaders, ids) => jsonRequest(base, '/api/votes/' + vote.id + '/my-ballot', {
+    method: 'PUT', headers: memberHeaders, body: { dishIds: ids, note: '选菜留言' },
+  });
+  await cast(headers, dishIds);
+  await cast(other, dishIds);
+  const withdrawn = await cast(other, []);
+  assert.equal(withdrawn.payload.data.participantCount, 1);
+  const closed = await jsonRequest(base, '/api/votes/' + vote.id + '/cancel', { method: 'POST', headers, body: {} });
+  assert.deepEqual(closed.payload.data.ballots.map(x => x.memberId), [a.id]);
+  await start();
+  const first = (await jsonRequest(base, '/api/votes?limit=1', { headers })).payload.data;
+  const next = '/api/votes?limit=1&cursor=' + first.nextCursor;
+  assert.equal((await jsonRequest(base, next, { headers: other })).status, 400);
+  assert.equal((await jsonRequest(base, next, { headers })).payload.data.items.length, 1);
+});
+
 test('收齐启用成员后停收，并列裁决、公示、历史和一次加入形成闭环', async t => {
  const fx=await startFixture(t), {base}=fx;
  const {system,members,categories}=await setupFamily(base);

@@ -162,7 +162,14 @@ function voteDto(db, vote, actorId) {
     votingClosedAt: vote.voting_closed_at || null,
     enabledMemberCount: Number(db.prepare('SELECT COUNT(*) n FROM member WHERE active=1').get().n),
     myNote: db.prepare('SELECT note,voice_media_id AS voiceMediaId FROM vote_member_note WHERE vote_id=? AND member_id=?').get(vote.id,actorId) || {note:'',voiceMediaId:null},
-    ballots: vote.status !== 'active' || vote.voting_closed_at ? db.prepare('SELECT member_id AS memberId,member_name AS memberName,note,voice_media_id AS voiceMediaId,updated_at AS updatedAt FROM vote_member_note WHERE vote_id=? ORDER BY updated_at,member_id').all(vote.id).map(n=>({...n,dishIds:db.prepare('SELECT dish_id FROM vote_ballot WHERE vote_id=? AND member_id=? ORDER BY dish_id').all(vote.id,n.memberId).map(x=>x.dish_id)})) : [],
+    ballots: vote.status !== 'active' || vote.voting_closed_at ? db.prepare(`
+      SELECT n.member_id AS memberId, n.member_name AS memberName, n.note,
+             n.voice_media_id AS voiceMediaId, n.updated_at AS updatedAt,
+             json_group_array(b.dish_id ORDER BY b.dish_id) AS dishIds
+      FROM vote_member_note n
+      JOIN vote_ballot b ON b.vote_id=n.vote_id AND b.member_id=n.member_id
+      WHERE n.vote_id=? GROUP BY n.member_id ORDER BY n.updated_at, n.member_id
+    `).all(vote.id).map(row => ({ ...row, dishIds: JSON.parse(row.dishIds) })) : [],
     myDishIds: ballot.map((row) => row.dish_id),
     participantCount,
     addedItem: added ? { id: added.id, menuDate: added.menu_date, status: added.status } : null,
