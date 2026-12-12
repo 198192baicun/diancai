@@ -246,7 +246,7 @@ function createApp(options = {}) {
         case 'dishUpdate': data = catalog.saveDish(db, headers, await readJson(req), found.params.id, clock); break;
         case 'dishStatus': data = catalog.setDishStatus(db, headers, found.params.id, await readJson(req), clock); break;
         case 'dishReviews': data = catalog.dishReviews(db, headers, found.params.id, query); break;
-        case 'menuList': data = menu.listMenu(db, headers, query); break;
+        case 'menuList': data = menu.listMenu(db, headers, query, clock); break;
         case 'menuUnfinished': data = menu.unfinished(db, headers, query, clock); break;
         case 'menuBatch': data = menu.batchSubmit(db, headers, headerValue(req, 'x-idempotency-key'), await readJson(req), clock); status = 201; break;
         case 'menuReceipt': data = menu.getReceipt(db, headers, found.params.key); break;

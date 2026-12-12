@@ -224,6 +224,65 @@ test('已有 v1 数据库按迁移记录升级到 v3', (t) => {
   }
 });
 
+async function menuFixture(t) {
+  const { base, setInstant } = await startFixture(t);
+  const { system, members, categories } = await setupFamily(base);
+  const headers = writeHeaders(system, members[0].id);
+  const dish = await createDish(base, system, members[0], categories[0].id, '青菜');
+  const batch = await jsonRequest(base, '/api/menu/batches', {
+    method: 'POST', headers: { ...headers, 'x-idempotency-key': 'menu-test' },
+    body: { targetDate: system.today, items: [{ dishId: dish.id }] },
+  });
+  const path = '/api/menu-items/' + batch.payload.data.menuItemIds[0];
+  const act = (action, body) => jsonRequest(base, path + '/' + action, {
+    headers, method: action === 'my-review' ? 'PUT' : 'POST', body,
+  });
+  const read = route => jsonRequest(base, route || path, { headers });
+  return { act, read, setInstant };
+}
+
+test('菜单归档按北京时间零点开放，未来的 beforeDate 不得包含今天', async t => {
+  const { act, read, setInstant } = await menuFixture(t);
+  assert.equal((await act('cancel', { expectedRevision: 1 })).status, 200);
+  const archive = '/api/menu?date=2026-09-09&view=archive';
+  const history = '/api/history?beforeDate=2026-09-11';
+  setInstant('2026-09-09T15:59:59.999Z');
+  assert.equal((await read(history)).payload.data.total, 0);
+  assert.equal((await read(archive)).status, 400);
+  assert.equal((await read('/api/menu?date=2026-09-09')).payload.data.total, 1);
+  setInstant('2026-09-09T16:00:00.000Z');
+  assert.equal((await read(archive)).payload.data.total, 1);
+  assert.equal((await read(history)).payload.data.total, 1);
+  assert.equal((await read('/api/history?beforeDate=2026-09-09')).payload.data.total, 0);
+});
+
+test('完成照片必须是非空引用数组，错误请求不改变认领状态', async t => {
+  const { act, read } = await menuFixture(t);
+  assert.equal((await act('claim', { expectedRevision: 1 })).status, 200);
+  for (const photoMediaIds of [[null], [''], false, 0, '', null]) {
+    const result = await act('complete', { expectedRevision: 2, photoMediaIds });
+    assert.equal(result.status, 400);
+    assert.equal(result.payload.error.code, 'INVALID_INPUT');
+    assert.equal((await read()).payload.data.revision, 2);
+  }
+  assert.equal((await act('complete', { expectedRevision: 2 })).status, 200);
+});
+
+test('不可修改的每日评分和事项版本不接受隐式类型转换', async t => {
+  const { act } = await menuFixture(t);
+  for (const expectedRevision of [true, [1], '1']) {
+    assert.equal((await act('claim', { expectedRevision })).status, 400);
+  }
+  assert.equal((await act('claim', { expectedRevision: 1 })).status, 200);
+  assert.equal((await act('complete', { expectedRevision: 2 })).status, 200);
+  for (const rating of [true, [5], '4']) {
+    const result = await act('my-review', { rating });
+    assert.equal(result.status, 400);
+    assert.equal(result.payload.error.code, 'INVALID_RATING');
+  }
+  assert.equal((await act('my-review', { rating: 4 })).payload.data.rating, 4);
+});
+
 test('家庭点菜 HTTP 服务覆盖核心事务、幂等、状态、投票、历史与媒体', async (t) => {
   const fx = await startFixture(t);
   const { base, app } = fx;
