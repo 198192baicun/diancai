@@ -29,7 +29,7 @@ function menuItemRow(db, id) {
   return row;
 }
 
-function listMenu(db, headers, query) {
+function listMenu(db, headers, query, clock) {
   requireReadContext(db, headers, { active: false });
   const date = String(query.date || '');
   assert(isDate(date), 400, 'INVALID_INPUT', 'date 必须是合法 YYYY-MM-DD');
@@ -37,6 +37,7 @@ function listMenu(db, headers, query) {
   if (status) assert(['pending', 'cooking', 'completed', 'cancelled'].includes(status), 400, 'INVALID_INPUT', 'status 不合法');
   const view = query.view || 'all';
   assert(['all', 'archive'].includes(view), 400, 'INVALID_INPUT', 'view 不合法');
+  if (view === 'archive') assert(date < shanghaiToday(clock), 400, 'INVALID_INPUT', '归档仅包含往日菜单');
   if (view === 'archive' && status) assert(['completed', 'cancelled'].includes(status), 400, 'INVALID_INPUT', '归档只包含已完成和已取消事项');
   const where = view === 'archive'
     ? `AND status IN('completed','cancelled') ${status ? 'AND status=?' : ''}`
@@ -173,7 +174,7 @@ function getReceipt(db, headers, key) {
 function mutateMenuItem(db, headers, id, body, action, clock) {
   const bodyKeys = action === 'note' ? ['note', 'expectedRevision'] : action === 'cancel' ? ['expectedRevision', 'reason'] : ['expectedRevision'];
   exactObject(body, [...bodyKeys, ...(['note','claim','complete'].includes(action) ? ['voiceMediaId'] : []), ...(action==='complete' ? ['photoMediaIds','completionNote'] : [])]);
-  const expectedRevision = Number(body.expectedRevision);
+  const expectedRevision = body.expectedRevision;
   assert(Number.isInteger(expectedRevision) && expectedRevision >= 1, 400, 'INVALID_INPUT', 'expectedRevision 不合法');
 
   return transaction(db, () => {
@@ -212,9 +213,14 @@ function mutateMenuItem(db, headers, id, body, action, clock) {
     }
     if(action==='unclaim') db.prepare('UPDATE menu_item SET claim_voice_media_id=NULL WHERE id=?').run(id);
     if(action==='complete') {
-      const photos=body.photoMediaIds || [];
-      assert(Array.isArray(photos) && photos.length<=9,400,'INVALID_INPUT','最多上传 9 张成品照片');
-      photos.forEach((photo,i)=>db.prepare('INSERT INTO menu_completion_photo VALUES(?,?,?)').run(id,i+1,attachment(db,photo,'image')));
+      const { photoMediaIds = [] } = body;
+      assert(Array.isArray(photoMediaIds) && photoMediaIds.length <= 9, 400, 'INVALID_INPUT', '最多上传 9 张成品照片');
+      const insertPhoto = db.prepare('INSERT INTO menu_completion_photo(menu_item_id,position,media_id) VALUES(?,?,?)');
+      photoMediaIds.forEach((photo, index) => {
+        const mediaId = attachment(db, photo, 'image');
+        assert(mediaId, 400, 'INVALID_INPUT', '成品照片引用不能为空');
+        insertPhoto.run(id, index + 1, mediaId);
+      });
       db.prepare('UPDATE menu_item SET completion_note=? WHERE id=?').run(cleanText(body.completionNote,200,false,'完成留言'),id);
     }
     return menuItemDto(db, menuItemRow(db, id), member.id);
@@ -232,7 +238,7 @@ function itemReviews(db, headers, id, query) {
 
 function putMyReview(db, headers, id, body, clock) {
   exactObject(body, ['rating', 'comment', 'voiceMediaId']);
-  const rating = Number(body.rating);
+  const rating = body.rating;
   assert(Number.isInteger(rating) && rating >= 1 && rating <= 5, 400, 'INVALID_RATING', '评分必须为 1—5 的整数');
   const comment = cleanText(body.comment, 1000, false, '评价');
   return transaction(db, () => {
@@ -289,10 +295,15 @@ function history(db, headers, query, clock) {
   const today = shanghaiToday(clock);
   const beforeDate = query.beforeDate || today;
   assert(isDate(beforeDate), 400, 'INVALID_INPUT', 'beforeDate 不合法');
+  const cutoff = beforeDate < today ? beforeDate : today;
   const dates = db.prepare(`SELECT DISTINCT menu_date FROM menu_item
-    WHERE menu_date<? AND status IN('completed','cancelled') ORDER BY menu_date DESC`).all(beforeDate).map((r) => r.menu_date);
-  const summaries = dates.map((date) => historySummary(db, date));
-  return pageFromArray(summaries, { limit: query.limit, cursor: query.cursor || null, filter: { route: 'history', beforeDate }, key: (item) => [item.menuDate], descending: [true] });
+    WHERE menu_date<? AND status IN('completed','cancelled') ORDER BY menu_date DESC`).all(cutoff).map((r) => r.menu_date);
+  const page = pageFromArray(dates, {
+    limit: query.limit, cursor: query.cursor || null,
+    filter: { route: 'history', beforeDate, cutoff },
+    key: date => [date], descending: [true],
+  });
+  return { ...page, items: page.items.map(date => historySummary(db, date)) };
 }
 
 module.exports = {

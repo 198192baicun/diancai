@@ -71,7 +71,7 @@
 
 | 方法与路径 | 语义 |
 |---|---|
-| GET `/api/menu` | 必填 `date`；另有 `status,view,cursor,limit`；`view=archive` 时只返回该日期 completed/cancelled，返回对应状态计数 |
+| GET `/api/menu` | 必填 `date`；另有 `status,view,cursor,limit`；`view=archive` 时仅允许北京时间今天之前的日期（否则返回 400 INVALID_INPUT），只返回该日期 completed/cancelled，返回对应状态计数 |
 | GET `/api/menu/unfinished` | 所有 `menuDate<today AND status IN(pending,cooking)`，游标分页；按日期旧到新排列 |
 | GET `/api/menu-items/{id}` | 特定事项完整 DTO；允许原日期继续处理 |
 | POST `/api/menu/batches` | 下述批次 body；幂等 Key 必填；成功 Receipt |
@@ -86,7 +86,9 @@
 | GET `/api/me/tasks` | 当前成员已认领且 cooking 的全日期事项，`cursor,limit`；按 menuDate、createdAt、id 升序，返回 `items,nextCursor,total` |
 | GET `/api/me/orders` | 当前成员点菜，`dateFrom,dateTo,status,cursor,limit` |
 | GET `/api/me/reviews` | 当前成员评价，游标分页，附对应事项摘要 |
-| GET `/api/history` | `beforeDate,cursor,limit` 返回过去日期已自动归档的 completed/cancelled 汇总；只含未完成事项的日期不返回，详情使用 `/menu?date=&view=archive` |
+| GET `/api/history` | `beforeDate,cursor,limit` 仅返回早于北京时间当天且早于 beforeDate（如指定）的已归档 completed/cancelled 汇总；只含未完成事项的日期不返回，详情使用 `/menu?date=&view=archive` |
+
+事项操作的 `expectedRevision` 与评价的 `rating` 必须是 JSON 整数，不转换布尔值、数组或字符串。
 
 批次 body：
 
@@ -140,7 +142,7 @@ items1—50；按顺序创建不同 ID；sourceItemId 不为空时必须属于�
 
 - Dish 追加 `voiceMediaId:null|string`；创建/更新资料接受同名可选字段，更新缺省保留，显式 null 清空。与资料和步骤同事务、同 revision。
 - 批次每项追加 `noteVoiceMediaId?:null|string`，非空引用纳入原载荷散列与回执保护；缺省不改变旧载荷的散列。MenuItem 返回 `noteVoiceMediaId,claimVoiceMediaId,completionVoiceMediaId`（均可空）、`completionNote:string` 与按顺序排列的 `photoMediaIds:string[]`。
-- PATCH note 接受可选 `voiceMediaId`；POST claim 接受可选 `voiceMediaId`。POST complete 接受 `{expectedRevision,photoMediaIds?:string[],completionNote?:string,voiceMediaId?:null|string}`；照片0—9张、心得0—200字。图片引用与完成状态同事务保存，仅当前做菜人可执行。原终态不可重写，超时先 GET 事项核对。取消认领清空当前认领语音。
+- PATCH note 接受可选 `voiceMediaId`；POST claim 接受可选 `voiceMediaId`。POST complete 接受 `{expectedRevision,photoMediaIds?:string[],completionNote?:string,voiceMediaId?:null|string}`；照片0—9张，省略数组表示无照片，数组元素须为非空图片 ID。心得0—200字。图片引用与完成状态同事务保存，仅当前做菜人可执行。原终态不可重写，超时先 GET 事项核对。取消认领清空当前认领语音。
 - PUT my-review 接受 `voiceMediaId?:null|string`，Review 返回同名字段，与评分正文首次插入，提交后不可修改。createdAt 是实际评价时刻，reviewDate 是菜单日期；客户端将 UTC 时刻转换为北京时间。
 - PATCH `/api/me/avatar` 接受 `{avatarMediaId:null|string}`，仅更新当前操作者，返回 Member；显式 null 清空。客户端主动选择微信头像或上传本机图片，再使用普通媒体上传取得引用。
 - HistorySummary 返回 `{menuDate,itemNames,itemCount,completedCount,cancelledCount,cooks:string[],photoMediaIds:string[],hasUnfinished:false,rating}`；日期封面照片按事项创建时间与图片顺序取前9张，详情保留全部事项照片。
