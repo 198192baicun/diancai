@@ -10,7 +10,12 @@
     </view>
   </view>
   <view wx:if="{{vote.status === 'active' && !vote.votingClosedAt}}" class="card mt"><textarea class="textarea" maxlength="200" value="{{note}}" bindinput="noteInput" disabled="{{ballotSaving}}" placeholder="为什么想吃？投票备注（选填）" /><voice-note editable="{{true}}" disabled="{{ballotSaving}}" mediaId="{{voiceMediaId}}" bindchange="voiceChange" bindbusy="voiceBusy" /></view><view class="actions"><block wx:if="{{vote.status === 'active' && !vote.votingClosedAt}}"><text class="small muted">{{ballotDirty ? '有未保存的选择' : '选择已保存'}}</text><button class="btn-primary" disabled="{{!ballotDirty || ballotSaving || voiceBusy}}" loading="{{ballotSaving}}" bindtap="saveBallot">保存选择（{{selectedIds.length}} 道）</button></block>
-    <button wx:if="{{vote.status === 'active' && owner}}" class="btn-primary" bindtap="finish">结束投票</button>
+    <button wx:if="{{vote.status === 'active' && owner}}" class="btn-primary" disabled="{{finishing || voiceBusy || ballotSaving}}" bindtap="finish">结束投票</button>
+    <view wx:if="{{tieChoices.length}}" class="card stack">
+      <text class="h3">最高票并列，请选定一道获胜菜</text>
+      <button wx:for="{{tieChoices}}" wx:key="dishId" class="btn-secondary" data-dish="{{item.dishId}}"
+        disabled="{{finishing || ballotDirty || voiceBusy || ballotSaving}}" bindtap="chooseWinner">{{item.dishName}}</button>
+    </view>
     <button wx:if="{{vote.status === 'active' && owner}}" class="btn-danger" bindtap="cancel">取消本轮投票</button>
     <view wx:if="{{vote.status === 'active' && !vote.votingClosedAt}}" class="note">每位成员可以选择一道或多道候选菜，勾选后点击“保存选择”；结束前可取消或增选。所有当前启用成员都投过后自动停止收票；最高票并列时由发起人选定。</view>
     <button wx:if="{{vote.status === 'finished' && !vote.addedItem}}" class="btn-primary" bindtap="addWinner">将获胜菜加入今日菜单</button>

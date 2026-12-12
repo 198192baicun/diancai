@@ -161,8 +161,12 @@ function closeIfEveryoneVoted(db,id,clock) {
 }
 function voteHistory(db,headers,query) {
   requireReadContext(db,headers,{active:false});
-  const rows=db.prepare('SELECT * FROM vote ORDER BY created_at DESC,id DESC').all().map(v=>voteDto(db,v,headers.memberId));
-  return pageFromArray(rows,{limit:query.limit,cursor:query.cursor,filter:{route:'voteHistory'},key:v=>[v.createdAt,v.id],descending:[true,true]});
+  const page = pageFromArray(db.prepare('SELECT * FROM vote').all(), {
+    limit: query.limit, cursor: query.cursor,
+    filter: { route: 'voteHistory', memberId: headers.memberId },
+    key: row => [row.created_at, row.id], descending: [true, true],
+  });
+  return { ...page, items: page.items.map(row => voteDto(db, row, headers.memberId)) };
 }
 module.exports = {
   closeIfEveryoneVoted, voteHistory,

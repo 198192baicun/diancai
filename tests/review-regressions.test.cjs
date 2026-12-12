@@ -55,6 +55,45 @@ test('连续勾选只改本地选择，一次保存包含全部候选并阻止�
   resolve({}); await saving; assert.equal(p.data.ballotDirty, false);
 });
 
+test('十道菜并列时可选择最后一道，重载后的旧裁决不会发送', async () => {
+  const candidates = Array.from({ length: 10 }, (_, i) => ({ dishId: String(i), dishName: '菜' + i }));
+  const sent = [];
+  const p = load('miniprogram/pages/vote/index.ts', {
+    currentScope: () => 's',
+    post: async (path, body) => {
+      sent.push(body.winnerDishId);
+      if (!body.winnerDishId) throw { code: 'TIE_REQUIRES_SELECTION', details: { candidates } };
+    },
+  });
+  p.scope = 's';
+  p.data.vote = { id: 'v', status: 'active' };
+  p.load = async () => {};
+  await p.finishWith(null);
+  assert.equal(p.data.tieChoices.length, 10);
+  const tap = { currentTarget: { dataset: { dish: '9' } } };
+  await p.chooseWinner(tap);
+  assert.deepEqual(sent, [null, '9']);
+  await p.finishWith(null);
+  p.data.vote = { id: 'new', status: 'active' };
+  await p.chooseWinner(tap);
+  assert.deepEqual(sent, [null, '9', null]);
+});
+
+test('切换投票轮次不继承上一轮未保存的选择、留言或语音', async () => {
+  const vote = { id: 'new', status: 'active', myDishIds: [], candidates: [], ballots: [],
+    myNote: { note: '', voiceMediaId: null } };
+  const p = load('miniprogram/pages/vote/index.ts', {
+    currentScope: () => 's', get: async () => ({ data: { active: vote } }), showError: e => { throw e; },
+  }, { getApp: () => ({ globalData: { member: { id: 'm' } } }) });
+  p.scope = 's';
+  Object.assign(p.data, { vote: { id: 'old' }, ballotDirty: true, selectedIds: ['a'], note: '上轮', voiceMediaId: 'sound' });
+  await p.load();
+  assert.equal(p.data.ballotDirty, false);
+  assert.equal(p.data.selectedIds.length, 0);
+  assert.equal(p.data.note, '');
+  assert.equal(p.data.voiceMediaId, null);
+});
+
 test('搜索旧请求不覆盖新条件，列表无需等图片下载', async () => {
   const pending = [];
   const list = load('miniprogram/utils/list.ts', { get: () => new Promise(r => pending.push(r)), currentScope: () => 's' });
