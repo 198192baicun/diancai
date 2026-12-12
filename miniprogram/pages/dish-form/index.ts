@@ -81,8 +81,47 @@ Page({
   pickAlbum(target:string,index:string){wx.chooseMedia({count:1,mediaType:['image'],sourceType:['album','camera'],sizeType:['original'],success:(r)=>{const f=r.tempFiles[0];if(f)this.confirmUpload(target,index,f.tempFilePath,f.size)}})},
   pickMessage(target:string,index:string){wx.chooseMessageFile({count:1,type:'all',success:(r)=>{const f=r.tempFiles[0];if(f)this.confirmUpload(target,index,f.path,f.size)}})},
   confirmUpload(target:string,index:string,path:string,size:number){if(!size||size>52428800){wx.showToast({title:size?'文件超过 50 MiB':'空文件不能上传',icon:'none'});return}wx.showModal({title:'保存原文件',content:'服务端会按原字节保存，不压缩、不转码、不清除元数据。原图可能包含设备与位置信息。继续上传？',success:(r)=>{if(r.confirm)void this.upload(target,index,path)}})},
-  async upload(target:string,index:string,path:string){if(this.data.uploading||!this.belongs())return;this.setData({uploading:true,uploadPercent:0});try{const handle=uploadMedia(path,(p)=>{if(this.belongs())this.setData({uploadPercent:p})});this.activeUploadTask=handle.task;const media=await handle.promise;if(!this.belongs())return;const previewURL=media.previewPolicy==='inline'?path:(joinURL(getApp<IAppOption>().globalData.baseURL,media.contentUrl)||'');if(target==='cover')this.setData({coverMediaId:media.id,coverMedia:media,coverPreviewURL:previewURL,coverPreviewUnavailable:false,coverSize:bytesText(media.byteSize)});else if(index)this.setData({steps:this.data.steps.map(s=>s.key===index?{...s,mediaId:media.id,media,previewURL,sizeText:bytesText(media.byteSize)}:s)});this.markDirty()}catch(e){showError(e)}finally{this.activeUploadTask=null;this.setData({uploading:false,uploadPercent:0})}},
+  async upload(target:string,index:string,path:string){if(this.data.saving||this.data.uploading||!this.belongs())return;this.setData({uploading:true,uploadPercent:0});try{const handle=uploadMedia(path,(p)=>{if(this.belongs())this.setData({uploadPercent:p})});this.activeUploadTask=handle.task;const media=await handle.promise;if(!this.belongs())return;const previewURL=media.previewPolicy==='inline'?path:(joinURL(getApp<IAppOption>().globalData.baseURL,media.contentUrl)||'');if(target==='cover')this.setData({coverMediaId:media.id,coverMedia:media,coverPreviewURL:previewURL,coverPreviewUnavailable:false,coverSize:bytesText(media.byteSize)});else if(index)this.setData({steps:this.data.steps.map(s=>s.key===index?{...s,mediaId:media.id,media,previewURL,sizeText:bytesText(media.byteSize)}:s)});this.markDirty()}catch(e){showError(e)}finally{this.activeUploadTask=null;this.setData({uploading:false,uploadPercent:0})}},
   coverPreviewError(){this.setData({coverPreviewUnavailable:true})},
   cancelUpload(){if (this.activeUploadTask) this.activeUploadTask.abort()},
-  async save(){if(this.data.voiceBusy||this.data.saving||this.data.uploading||this.data.loading||this.data.latest||!this.belongs())return;const name=this.data.name.trim();if(!name||!this.data.categoryId){wx.showToast({title:'请填写菜名和分类',icon:'none'});return}if(this.data.steps.some((s)=>!s.content.trim())){wx.showToast({title:'每个步骤都需要正文',icon:'none'});return}const body={name,categoryId:this.data.categoryId,estimatedMinutes:this.data.estimatedMinutes===''?null:Number(this.data.estimatedMinutes),introduction:this.data.introduction,voiceMediaId:this.data.voiceMediaId,coverMediaId:this.data.coverMediaId,steps:this.data.steps.map((s)=>({content:s.content,mediaId:s.mediaId}))};this.setData({saving:true});try{let dish:Dish;if(this.data.id)dish=(await put<Dish>(`/api/dishes/${encodeURIComponent(this.data.id)}`,{...body,expectedRevision:this.data.revision})).data;else dish=(await post<Dish>('/api/dishes',body)).data;try{removeRecipeDraft(this.data.id,this.scope)}catch{};if(!this.belongs())return;this.setData({dirty:false});try{wx.disableAlertBeforeUnload()}catch{/* ignore */}wx.redirectTo({url:`/pages/dish/index?id=${encodeURIComponent(dish.id)}`})}catch(error){if(!this.belongs())return;const e=error as ApiError;if(e.code==='VERSION_CONFLICT'){const latest=(e.details && e.details.latest) as Dish|undefined;if(latest)this.showConflict(latest);return}showError(error)}finally{this.setData({saving:false})}},
+  async save() {
+    const d = this.data
+    if (d.voiceBusy || d.saving || d.uploading || d.loading || d.latest || !this.belongs()) return
+    const name = d.name.trim()
+    if (!name || !d.categoryId) { wx.showToast({title:'请填写菜名和分类',icon:'none'}); return }
+    if (d.steps.some(s => !s.content.trim())) { wx.showToast({title:'每个步骤都需要正文',icon:'none'}); return }
+    const body = {
+      name, categoryId:d.categoryId, estimatedMinutes:d.estimatedMinutes === '' ? null : Number(d.estimatedMinutes),
+      introduction:d.introduction, voiceMediaId:d.voiceMediaId, coverMediaId:d.coverMediaId,
+      steps:d.steps.map(s => ({content:s.content,mediaId:s.mediaId})),
+    }
+    const { id, revision } = d
+    const scope = this.scope
+    this.setData({saving:true})
+    try {
+      const snapshot = JSON.stringify(getRecipeDraft(id, scope))
+      const dish = id
+        ? (await put<Dish>(`/api/dishes/${encodeURIComponent(id)}`, {...body, expectedRevision:revision})).data
+        : (await post<Dish>('/api/dishes', body)).data
+      let notice = ''
+      try {
+        const current = getRecipeDraft(id, scope)
+        if (current && JSON.stringify(current) === snapshot) removeRecipeDraft(id, scope)
+        else if (current) notice = '已保存，另有更新的本机草稿'
+      } catch { notice = '已保存，本机草稿清理失败' }
+      if (!this.belongs()) return
+      this.setData({dirty:false})
+      try { wx.disableAlertBeforeUnload() } catch {}
+      wx.redirectTo({
+        url:`/pages/dish/index?id=${encodeURIComponent(dish.id)}`,
+        success:() => { if (notice) wx.showToast({title:notice,icon:'none'}) },
+      })
+    } catch(error) {
+      if (!this.belongs()) return
+      const e = error as ApiError
+      const latest = e.details && e.details.latest
+      if (e.code === 'VERSION_CONFLICT' && latest) this.showConflict(latest)
+      else showError(error)
+    } finally { if (!this.closed) this.setData({saving:false}) }
+  },
 })

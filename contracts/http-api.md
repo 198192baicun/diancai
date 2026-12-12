@@ -65,6 +65,8 @@
 | POST `/api/dishes/{id}/status` | `{active,expectedRevision}`；active投票候选不许下架 |
 | GET `/api/dishes/{id}/reviews` | `cursor,limit` → Review 列表 |
 
+菜品创建、更新的 JSON 请求体上限为 1280 KiB，其他 JSON 接口为 256 KiB。菜品版本号和非空时长使用 JSON 整数。
+
 成员与分类短表单为明确的最后写入者生效；冲突大的菜谱用 revision。修改短表单前后的快照名称各自按来源时点保存，不回写历史。
 
 ## 4. 菜单、提交和评价

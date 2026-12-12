@@ -69,7 +69,7 @@ function validateDishPayload(db, body, { update = false, existing = null } = {})
   if ((!existing || existing.active) && !category.active) throw appError(409, 'CATEGORY_INACTIVE', '请选择启用的分类');
   let estimatedMinutes = null;
   if (body.estimatedMinutes != null && body.estimatedMinutes !== '') {
-    estimatedMinutes = Number(body.estimatedMinutes);
+    estimatedMinutes = body.estimatedMinutes;
     assert(Number.isInteger(estimatedMinutes) && estimatedMinutes >= 1 && estimatedMinutes <= 1440, 400, 'INVALID_INPUT', '预计时长须为 1—1440 分钟整数');
   }
   const introduction = cleanText(body.introduction, 1000, false, '简介');
@@ -83,7 +83,7 @@ function validateDishPayload(db, body, { update = false, existing = null } = {})
     attachment(db,mediaId,'image');
     return { content, mediaId };
   });
-  const expectedRevision = update ? Number(body.expectedRevision) : null;
+  const expectedRevision = update ? body.expectedRevision : null;
   if (update) assert(Number.isInteger(expectedRevision) && expectedRevision >= 1, 400, 'INVALID_INPUT', 'expectedRevision 不合法');
   return { name, nameKey: normalizeName(name), categoryId: body.categoryId, estimatedMinutes, introduction, coverMediaId, steps, expectedRevision };
 }
@@ -121,7 +121,7 @@ function saveDish(db, headers, body, id, clock) {
 function setDishStatus(db, headers, id, body, clock) {
   exactObject(body, ['active', 'expectedRevision']);
   assert(typeof body.active === 'boolean', 400, 'INVALID_INPUT', 'active 必须为布尔值');
-  const expectedRevision = Number(body.expectedRevision);
+  const expectedRevision = body.expectedRevision;
   assert(Number.isInteger(expectedRevision) && expectedRevision >= 1, 400, 'INVALID_INPUT', 'expectedRevision 不合法');
   return transaction(db, () => {
     requireWriteContext(db, headers);
