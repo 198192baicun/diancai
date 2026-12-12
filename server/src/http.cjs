@@ -31,7 +31,10 @@ function contextHeaders(req) {
   };
 }
 
-async function readJson(req) {
+// 50 × 2000 码点的步骤正文可能包含每个码点占 12 字节的 JSON 代理对转义。
+const MAX_DISH_JSON_BYTES = 1280 * 1024;
+
+async function readJson(req, maxBytes = MAX_JSON_BYTES) {
   const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') throw appError(415, 'UNSUPPORTED_MEDIA_TYPE', 'JSON 接口只接受 application/json');
   let size = 0;
@@ -39,7 +42,7 @@ async function readJson(req) {
   for await (const chunkValue of req) {
     const chunk = Buffer.isBuffer(chunkValue) ? chunkValue : Buffer.from(chunkValue);
     size += chunk.length;
-    if (size > MAX_JSON_BYTES) throw appError(413, 'PAYLOAD_TOO_LARGE', 'JSON 请求体超过 256 KiB');
+    if (size > maxBytes) throw appError(413, 'PAYLOAD_TOO_LARGE', `JSON 请求体超过 ${maxBytes / 1024} KiB`);
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
@@ -242,8 +245,8 @@ function createApp(options = {}) {
         case 'familyRename': data = family.renameFamily(db, headers, await readJson(req)); break;
         case 'dishesList': data = catalog.listDishes(db, headers, query); break;
         case 'dishGet': data = catalog.getDish(db, headers, found.params.id); break;
-        case 'dishCreate': data = catalog.saveDish(db, headers, await readJson(req), null, clock); status = 201; break;
-        case 'dishUpdate': data = catalog.saveDish(db, headers, await readJson(req), found.params.id, clock); break;
+        case 'dishCreate': data = catalog.saveDish(db, headers, await readJson(req, MAX_DISH_JSON_BYTES), null, clock); status = 201; break;
+        case 'dishUpdate': data = catalog.saveDish(db, headers, await readJson(req, MAX_DISH_JSON_BYTES), found.params.id, clock); break;
         case 'dishStatus': data = catalog.setDishStatus(db, headers, found.params.id, await readJson(req), clock); break;
         case 'dishReviews': data = catalog.dishReviews(db, headers, found.params.id, query); break;
         case 'menuList': data = menu.listMenu(db, headers, query); break;

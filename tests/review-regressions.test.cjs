@@ -213,6 +213,29 @@ test('语音管理器只注册一次，录音/上传隔离成员且不会把旧�
  b.record();def.pageLifetimes.hide.call(b);a.record();assert.equal(a.data.recording,false);await stopCallback({tempFilePath:'hidden'});assert.equal(uploads,1);assert.equal(registrations,1);assert.equal(typeof errorCallback,'function');
 });
 
+test('菜谱保存响应只清理送出时的草稿，保留后来写入的内容', async () => {
+  for (const id of ['', 'dish']) {
+    let resolve, draft = { id, name: '原内容', savedAt: 1 };
+    const send = () => new Promise(r => { resolve = r; });
+    const p = load('miniprogram/pages/dish-form/index.ts', {
+      currentScope: () => 'scope', getRecipeDraft: () => draft, removeRecipeDraft: () => { draft = null; },
+      post: send, put: send, showError: e => { throw e; },
+    }, { wx: { redirectTo() {}, showToast() {} } });
+    p.scope = 'scope';
+    Object.assign(p.data, { id, name: draft.name, categoryId: 'cat', loading: false });
+    const saving = p.save();
+    draft = { id, name: '后来写入', savedAt: 2 };
+    resolve({ data: { id: 'dish', revision: 2 } });
+    await saving;
+    assert.equal(draft.name, '后来写入');
+    p.data.name = draft.name;
+    const next = p.save();
+    resolve({ data: { id: 'dish', revision: 3 } });
+    await next;
+    assert.equal(draft, null);
+  }
+});
+
 test('语音表单绑定、所有图可放大、分页大小和底栏回归约束',()=>{
  for(const name of ['draft','review','vote','item','dish-form']){
   const text=fs.readFileSync(path.join(__dirname,'../miniprogram/pages',name,'index.wxml'),'utf8');assert.match(text,/<voice-note[^>]+bindchange=/,name);

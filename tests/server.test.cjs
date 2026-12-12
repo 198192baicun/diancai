@@ -168,6 +168,26 @@ async function createDish(base, system, actor, categoryId, name) {
   return response.payload.data;
 }
 
+test('菜谱创建和更新可保存 50 步中文正文，超长单步仍拒绝', async t => {
+  const { base } = await startFixture(t);
+  const { system, members, categories } = await setupFamily(base);
+  const headers = writeHeaders(system, members[0].id);
+  const steps = Array.from({ length: 50 }, () => ({ content: '菜'.repeat(2000) }));
+  const body = { name: '长菜谱', categoryId: categories[0].id, steps };
+  const created = await jsonRequest(base, '/api/dishes', { method: 'POST', headers, body });
+  assert.equal(created.status, 201);
+  const update = expectedRevision => jsonRequest(base, '/api/dishes/' + created.payload.data.id, {
+    method: 'PUT', headers, body: { ...body, expectedRevision },
+  });
+  steps[49].content = '🍚'.repeat(2000);
+  const updated = await update(1);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.payload.data.steps[49].content, steps[49].content);
+  assert.equal((await update(true)).status, 400);
+  steps[49].content += '菜';
+  assert.equal((await update(2)).status, 400);
+});
+
 test('HTTP 分页总数、跨页稳定性、我的待做与过期投票选择', async (t) => {
   const { base, setInstant } = await startFixture(t);
   const { system, members, categories } = await setupFamily(base);
